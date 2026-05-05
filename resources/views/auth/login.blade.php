@@ -1,7 +1,15 @@
 <x-guest-layout>
     <x-authentication-card>
         <x-slot name="logo">
-            <x-authentication-card-logo />
+            {{-- Header bergaya welcome page --}}
+            <div class="text-center mb-6">
+                <h1 class="text-xl font-bold text-gray-800 leading-snug">
+                    Login
+                </h1>
+                <h1 class="text-xl text-gray-800 leading-snug">
+                    Platform Digital Marketing UMKM MealByCafi
+                </h1>
+            </div>
         </x-slot>
 
         <x-validation-errors class="mb-4" />
@@ -44,5 +52,14 @@
                 </x-button>
             </div>
         </form>
+
+        @if (Route::has('register'))
+            <p class="text-center text-sm text-gray-500 mt-6">
+                Belum punya akun?
+                <a href="{{ route('register') }}" class="text-indigo-600 font-semibold hover:underline">
+                    Daftar Sekarang
+                </a>
+            </p>
+        @endif
     </x-authentication-card>
 </x-guest-layout>

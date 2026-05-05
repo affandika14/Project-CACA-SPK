@@ -1,7 +1,16 @@
 <x-guest-layout>
     <x-authentication-card>
         <x-slot name="logo">
-            <x-authentication-card-logo />
+            {{-- Header bergaya welcome page --}}
+            <div class="text-center mb-6">
+                <h1 class="text-xl font-bold text-gray-800 leading-snug">
+                    Register
+                </h1>
+                <p class="text-xl text-gray-800 leading-snug">
+                    Platform Digital Marketing UMKM MealByCafi
+</p>
+                
+            </div>
         </x-slot>
 
         <x-validation-errors class="mb-4" />

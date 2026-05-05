@@ -125,16 +125,46 @@ public function calculateAHP(Request $request)
 
     // --- BAGIAN SIMPAN KE DATABASE ---
     // Kosongkan tabel matrix lama agar tidak menumpuk
+    // --- PROSES SIMPAN GANDA ---
+    
+    // 1. Kosongkan data lama di kedua tabel
     \DB::table('matrix_kriterias')->truncate();
+    \App\Models\PenilaianAHP::truncate(); 
 
     foreach ($ratios as $id1 => $targets) {
         foreach ($targets as $id2 => $val) {
+            $nilai = floatval($val);
+
+            // SIMPAN KE 1: matrix_kriterias (Untuk View Dashboard)
             \DB::table('matrix_kriterias')->insert([
                 'id_kriteria_1' => $id1,
                 'id_kriteria_2' => $id2,
-                'nilai' => $val,
-                'created_at' => now(),
-                'updated_at' => now(),
+                'nilai'         => $nilai,
+                'created_at'    => now(),
+                'updated_at'    => now(),
+            ]);
+
+            // SIMPAN KE 2: penilaian_ahps (Untuk Keperluan Export/PenilaianAHPController)
+            // Simpan nilai asli
+            \App\Models\PenilaianAHP::create([
+                'id_kriteria1'        => $id1,
+                'id_kriteria2'        => $id2,
+                'nilai_perbandingan'  => $nilai,
+                'id_user'             => auth()->id(), // Mengisi id_user
+                'user_id'             => auth()->id(), // Mengisi user_id sesuai struktur tabel Anda
+                'created_at'    => now(),
+                'updated_at'    => now(),
+            ]);
+
+            // Simpan nilai kebalikan (Invers) agar matriks di tabel penilaian_ahps lengkap
+            \App\Models\PenilaianAHP::create([
+                'id_kriteria1'        => $id2,
+                'id_kriteria2'        => $id1,
+                'nilai_perbandingan'  => 1 / ($nilai ?: 1),
+                'id_user'             => auth()->id(),
+                'user_id'             => auth()->id(),
+                'created_at'    => now(),
+                'updated_at'    => now(),
             ]);
         }
     }

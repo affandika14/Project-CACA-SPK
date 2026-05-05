@@ -6,6 +6,8 @@ use App\Models\Kriteria;
 use App\Models\PenilaianAHP;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use App\Exports\AhpExport;
+use Maatwebsite\Excel\Facades\Excel;
 
 class PenilaianAHPController extends Controller
 {
@@ -125,4 +127,85 @@ class PenilaianAHPController extends Controller
                 ->with('error', 'Penilaian Tidak Konsisten (CR: '.round($cr, 4).'). Silakan isi kembali.');
         }
     }
+
+    // Fungsi pembantu untuk mendapatkan hasil perhitungan secara konsisten
+    private function getAhpCalculationData()
+    {
+        $kriterias = Kriteria::all();
+        $n = $kriterias->count();
+        $matrix = [];
+        $colSum = array_fill(0, $n, 0);
+
+        // A. Susun Matriks Perbandingan
+        foreach ($kriterias as $i => $k1) {
+            foreach ($kriterias as $j => $k2) {
+                if ($i == $j) {
+                    $matrix[$i][$j] = 1;
+                } else {
+                    $penilaian = PenilaianAHP::where('id_kriteria1', $k1->id_kriteria)
+                        ->where('id_kriteria2', $k2->id_kriteria)
+                        ->first();
+                    $matrix[$i][$j] = $penilaian ? $penilaian->nilai_perbandingan : 1;
+                }
+                $colSum[$j] += $matrix[$i][$j];
+            }
+        }
+
+        // B. Hitung Eigenvector (Bobot/Prioritas)
+        $priorities = [];
+        foreach ($matrix as $i => $row) {
+            $rowSum = 0;
+            foreach ($row as $j => $value) {
+                $rowSum += ($value / $colSum[$j]);
+            }
+            $priorities[$i] = $rowSum / $n;
+        }
+
+        // C. Logika Konsistensi
+        $weightedSum = [];
+        for ($i = 0; $i < $n; $i++) {
+            $sum = 0;
+            for ($j = 0; $j < $n; $j++) {
+                $sum += $matrix[$i][$j] * $priorities[$j];
+            }
+            $weightedSum[$i] = $sum;
+        }
+
+        $lambdaMax = 0;
+        for ($i = 0; $i < $n; $i++) {
+            $lambdaMax += ($weightedSum[$i] / $priorities[$i]);
+        }
+        $lambdaMax = $lambdaMax / $n;
+        $ci = ($n > 1) ? ($lambdaMax - $n) / ($n - 1) : 0;
+        $riTable = [0, 0, 0, 0.58, 0.9, 1.12, 1.24, 1.32, 1.41, 1.45];
+        $ri = $riTable[$n] ?? 1.49;
+        $cr = ($ri > 0) ? $ci / $ri : 0;
+
+        return [
+            'kriterias' => $kriterias,
+            'matrix'    => $matrix,
+            'colSum'    => $colSum,
+            'ci'        => $ci,
+            'ri'        => $ri,
+            'cr'        => $cr,
+            'n'         => $n,
+        ];
+    }
+
+    public function exportExcel()
+{
+    // 1. Ambil data hasil kalkulasi yang sama dengan yang tampil di halaman Result
+    $data = $this->getAhpCalculationData();
+
+    // 2. Proteksi jika data kriteria kosong
+    if ($data['kriterias']->isEmpty()) {
+        return redirect()->back()->with('error', 'Data tidak ditemukan untuk diekspor.');
+    }
+
+    // 3. Langsung lempar ke AhpExport dengan data yang sudah matang
+    return \Maatwebsite\Excel\Facades\Excel::download(
+        new \App\Exports\AhpExport($data), 
+        'Hasil_Analisis_AHP.xlsx'
+    );
+}
 }

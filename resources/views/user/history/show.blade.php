@@ -12,6 +12,16 @@
                         ← Kembali
                     </a>
                 </div>
+                <div class="mt-8 flex justify-center">
+    <!-- Mengirim ID Usaha ke Route -->
+    <a href="{{ route('user.result.download', $usaha->id) }}" 
+       class="inline-flex items-center px-8 py-3 bg-red-600 hover:bg-red-700 text-white font-bold rounded-2xl transition shadow-lg shadow-red-100">
+        <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path>
+        </svg>
+        Cetak Laporan PDF
+    </a>
+</div>
             </div>
 
             <div class="p-8">

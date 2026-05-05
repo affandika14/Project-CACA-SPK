@@ -39,7 +39,9 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
 
         // Hasil & Laporan
         Route::get('/result', [HasilRekomendasiController::class, 'index'])->name('user.result.index');
-        Route::get('/result/download', [HasilRekomendasiController::class, 'cetakLaporan'])->name('user.result.download');
+Route::post('/user/result/download-temp', [HasilRekomendasiController::class, 'cetakLaporanSementata'])->name('user.result.download_temp');
+Route::get('/user/result/download/{id}', [HasilRekomendasiController::class, 'cetakLaporan'])->name('user.result.download');
+    
 
         // Kuesioner
         Route::get('/kuesioner', [KuesionerController::class, 'index'])->name('user.kuesioner.index');
@@ -85,6 +87,16 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
         Route::get('/topsis/riwayat', [PerhitunganTOPSISController::class, 'indexRiwayat'])->name('admin.topsis.riwayat');
         Route::get('/topsis/result', [PerhitunganTOPSISController::class, 'showTopsisResult'])->name('admin.topsis.result');
         Route::get('/topsis/calculate', [PerhitunganTOPSISController::class, 'calculate'])->name('admin.topsis.calculate');
+
+        Route::get('/history', [PerhitunganTOPSISController::class, 'indexHistory'])->name('admin.history.index');
+    Route::get('/history/{id}', [PerhitunganTOPSISController::class, 'showHistory'])->name('admin.history.show');
+    Route::get('/admin/history/download/{id}', [PerhitunganTOPSISController::class, 'downloadPDF'])->name('admin.history.download');
+    Route::post('/admin/history/preview-pdf', [PerhitunganTOPSISController::class, 'previewPDF'])->name('admin.history.preview_pdf');
+
+    // Tambahkan ini di web.php
+Route::get('/admin/ahp/export-excel', [PenilaianAHPController::class, 'exportExcel'])->name('admin.ahp.export_excel');
+Route::get('/admin/topsis/export-excel', [PerhitunganTOPSISController::class, 'exportExcel'])->name('admin.topsis.export_excel');
+
     });
 
 });

@@ -8,6 +8,7 @@ use App\Models\PerhitunganTOPSIS;
 use App\Models\HasilRekomendasi;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Http\Request;
+use Barryvdh\DomPDF\Facade\Pdf;
 
 class PerhitunganTOPSISController extends Controller
 {
@@ -20,10 +21,9 @@ class PerhitunganTOPSISController extends Controller
         return redirect()->back()->with('error', 'Data kriteria atau alternatif masih kosong.');
     }
 
-    // AMBIL BOBOT: Gunakan dari kuesioner (Session) jika ada, jika tidak gunakan bobot Admin
     $bobotUser = session('user_custom_weights') ?? $kriterias->pluck('bobot', 'id_kriteria')->toArray();
 
-    // 1. Matriks Keputusan (Ambil nilai asli dari tabel penilaians seperti Admin)
+    // 1. Matriks Keputusan
     $matrix = [];
     foreach ($alternatifs as $alt) {
         foreach ($kriterias as $kri) {
@@ -32,13 +32,12 @@ class PerhitunganTOPSISController extends Controller
                 ->where('penilaians.id_alternatif', $alt->id_alternatif)
                 ->where('penilaians.id_kriteria', $kri->id_kriteria)
                 ->first();
-            
-            // Gunakan nilai bobot_subkriteria (1-4) bukan angka 1 statis
+
             $matrix[$alt->id_alternatif][$kri->id_kriteria] = $penilaian->bobot_subkriteria ?? 0;
         }
     }
 
-    // 2. Hitung Pembagi
+    // 2. Hitung Pembagi (√Σx²) per kriteria
     $pembagi = [];
     foreach ($kriterias as $kri) {
         $sumSquare = 0;
@@ -48,13 +47,11 @@ class PerhitunganTOPSISController extends Controller
         $pembagi[$kri->id_kriteria] = sqrt($sumSquare);
     }
 
-    // 3. Normalisasi & Perkalian Bobot
-    PerhitunganTOPSIS::truncate(); // Bersihkan log lama
+    // 3. Normalisasi & Perkalian Bobot, lalu simpan ke DB
+    PerhitunganTOPSIS::truncate();
     foreach ($alternatifs as $alt) {
         foreach ($kriterias as $kri) {
-            $normalized = $matrix[$alt->id_alternatif][$kri->id_kriteria] / (max($pembagi[$kri->id_kriteria], 1));
-            
-            // Gunakan bobotUser (Hasil AHP Kuesioner)
+            $normalized = $matrix[$alt->id_alternatif][$kri->id_kriteria] / max($pembagi[$kri->id_kriteria], 0.0001);
             $weighted = $normalized * ($bobotUser[$kri->id_kriteria] ?? 0);
 
             PerhitunganTOPSIS::create([
@@ -68,52 +65,59 @@ class PerhitunganTOPSISController extends Controller
     return $this->hitungPreferensi($usaha_id);
 }
 
-    // 3. Implementasi Method: hitungPreferensi()
-    public function hitungPreferensi($usaha_id = null)
-    {
-        $kriterias = Kriteria::all();
-        $alternatifs = Alternatif::all();
+public function hitungPreferensi($usaha_id = null)
+{
+    $kriterias = Kriteria::all();
+    $alternatifs = Alternatif::all();
 
-        // A. Mencari Solusi Ideal Positif (A+) dan Negatif (A-)
-        $idealPos = [];
-        $idealNeg = [];
-        foreach ($kriterias as $k) {
-            $values = PerhitunganTOPSIS::where('id_kriteria', $k->id_kriteria)->pluck('nilai')->toArray();
-            $idealPos[$k->id_kriteria] = max($values);
+    // A. Solusi Ideal Positif (A+) dan Negatif (A-) dengan pembeda Cost/Benefit
+    $idealPos = [];
+    $idealNeg = [];
+    foreach ($kriterias as $k) {
+        $values = PerhitunganTOPSIS::where('id_kriteria', $k->id_kriteria)->pluck('nilai')->toArray();
+
+        $isCost = str_contains(strtolower($k->nama_kriteria), 'biaya') || 
+                  str_contains(strtolower($k->nama_kriteria), 'cost');
+
+        if ($isCost) {
+            $idealPos[$k->id_kriteria] = min($values); // Cost: terkecil = terbaik
+            $idealNeg[$k->id_kriteria] = max($values);
+        } else {
+            $idealPos[$k->id_kriteria] = max($values); // Benefit: terbesar = terbaik
             $idealNeg[$k->id_kriteria] = min($values);
         }
+    }
 
-        // B. Menghitung Jarak (D+ dan D-) & Nilai Preferensi (V)
-        $results = [];
-        foreach ($alternatifs as $a) {
-            $distPos = 0;
-            $distNeg = 0;
-            $logs = PerhitunganTOPSIS::where('id_alternatif', $a->id_alternatif)->get();
+    // B. Jarak D+ dan D-, lalu Nilai Preferensi V
+    $results = [];
+    foreach ($alternatifs as $a) {
+        $distPos = 0;
+        $distNeg = 0;
+        $logs = PerhitunganTOPSIS::where('id_alternatif', $a->id_alternatif)->get();
 
-            foreach ($logs as $log) {
-                $distPos += pow($log->nilai - $idealPos[$log->id_kriteria], 2);
-                $distNeg += pow($log->nilai - $idealNeg[$log->id_kriteria], 2);
-            }
-
-            $dPlus = sqrt($distPos);
-            $dMin  = sqrt($distNeg);
-            $v     = ($dMin + $dPlus) > 0 ? $dMin / ($dMin + $dPlus) : 0;
-
-            // Update log perhitungan
-            PerhitunganTOPSIS::where('id_alternatif', $a->id_alternatif)->update([
-                'jarak_positif'    => $dPlus,
-                'jarak_negatif'    => $dMin,
-                'nilai_preferensi' => $v
-            ]);
-
-            $results[] = [
-                'id_alternatif'    => $a->id_alternatif,
-                'nilai_preferensi' => $v
-            ];
+        foreach ($logs as $log) {
+            $distPos += pow($log->nilai - $idealPos[$log->id_kriteria], 2);
+            $distNeg += pow($log->nilai - $idealNeg[$log->id_kriteria], 2);
         }
 
-        return $this->finalizeResults($results, $usaha_id);
+        $dPlus = sqrt($distPos);
+        $dMin  = sqrt($distNeg);
+        $v     = ($dMin + $dPlus) > 0 ? $dMin / ($dMin + $dPlus) : 0;
+
+        PerhitunganTOPSIS::where('id_alternatif', $a->id_alternatif)->update([
+            'jarak_positif'    => $dPlus,
+            'jarak_negatif'    => $dMin,
+            'nilai_preferensi' => $v
+        ]);
+
+        $results[] = [
+            'id_alternatif'    => $a->id_alternatif,
+            'nilai_preferensi' => $v
+        ];
     }
+
+    return $this->finalizeResults($results, $usaha_id);
+}
 
     public function finalizeResults($results, $usaha_id = null) 
 {
@@ -289,7 +293,7 @@ $penilaian = \DB::table('penilaians')
     $normalized = [];
     foreach ($alternatifs as $alt) {
         foreach ($kriterias as $kri) {
-            $normalized[$alt->id_alternatif][$kri->id_kriteria] = $matrix[$alt->id_alternatif][$kri->id_kriteria] / (max($pembagi[$kri->id_kriteria], 1));
+            $normalized[$alt->id_alternatif][$kri->id_kriteria] = $matrix[$alt->id_alternatif][$kri->id_kriteria] / max($pembagi[$kri->id_kriteria], 0.0001);
         }
     }
 
@@ -304,7 +308,7 @@ $penilaian = \DB::table('penilaians')
     // 4. Solusi Ideal Positif & Negatif (Tabel 3.9)
     $idealPositif = []; $idealNegatif = [];
     foreach ($kriterias as $kri) {
-        $column = array_column($weighted, $kri->id_kriteria);
+        $column = array_map(fn($row) => $row[$kri->id_kriteria], $weighted);
         // Tentukan Cost/Benefit (Sesuai Proposal: K1/Biaya Iklan biasanya COST)
         if (str_contains(strtolower($kri->nama_kriteria), 'biaya') || str_contains(strtolower($kri->nama_kriteria), 'cost')) {
             $idealPositif[$kri->id_kriteria] = min($column);
@@ -424,7 +428,7 @@ public function showRanking()
         $dMinus = sqrt($sumDMinus);
 
         // 6. Menghitung Nilai Preferensi (V = D- / (D- + D+))
-        $v = $dMinus / (max(($dMinus + $dPlus), 0.0001));
+        $v = ($dMinus + $dPlus) > 0 ? $dMinus / ($dMinus + $dPlus) : 0;
 
         $results[] = [
             'id' => $alt->id_alternatif,
@@ -452,22 +456,32 @@ public function simpanHasil(Request $request)
     try {
         \DB::beginTransaction();
 
+        // 1. Buat Header Sesi Admin
+        $perhitunganId = \DB::table('perhitungan_admins')->insertGetId([
+            'user_id'    => auth()->id(),
+            'keterangan' => 'Perhitungan Sistem ' . now()->format('d/m/Y H:i'),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        // 2. Simpan Detail dengan perhitungan_admin_id
         foreach ($results as $index => $res) {
             \DB::table('hasil_rekomendasis')->insert([
-                'user_id'          => auth()->id(),
-                'usaha_id'         => null, // Admin tidak memiliki usaha_id
-                'id_alternatif'    => $res['id'],
-                'nilai_preferensi' => $res['v'],
-                'peringkat'        => $index + 1,
-                'kategori'         => 'admin', 
-                'tanggal_hasil'    => now()->format('Y-m-d'),
-                'created_at'       => now(),
-                'updated_at'       => now(),
+                'user_id'              => auth()->id(),
+                'perhitungan_admin_id' => $perhitunganId, // Relasi ke header baru
+                'usaha_id'             => null, 
+                'id_alternatif'        => $res['id'],
+                'nilai_preferensi'     => $res['v'],
+                'peringkat'            => $index + 1,
+                'kategori'             => 'admin', 
+                'tanggal_hasil'        => now()->format('Y-m-d'),
+                'created_at'           => now(),
+                'updated_at'           => now(),
             ]);
         }
 
         \DB::commit();
-        return redirect()->route('admin.topsis.ranking')->with('success', 'Hasil rekomendasi admin berhasil disimpan!');
+        return redirect()->route('admin.history.index')->with('success', 'Hasil perhitungan admin berhasil diarsipkan!');
     } catch (\Exception $e) {
         \DB::rollback();
         return back()->with('error', 'Gagal menyimpan hasil: ' . $e->getMessage());
@@ -554,19 +568,17 @@ public function calculateForUser($inputKuesioner)
     $alternatifs = \App\Models\Alternatif::all();
     $kriterias = \App\Models\Kriteria::all();
 
-    // 1. PENENTUAN BOBOT DINAMIS (Menyesuaikan input kuesioner)
+    // 1. Bobot Dinamis dari Kuesioner
     $bobotUser = [];
     foreach ($kriterias as $kri) {
-        $bobotBase = $kri->bobot; // Mengambil bobot dasar AHP dari Admin
+        $bobotBase = $kri->bobot;
 
-        // Penyesuaian Bobot berdasarkan prioritas utama (Step 1)
         if ($inputKuesioner['prioritas_utama'] == 'biaya' && str_contains(strtolower($kri->nama_kriteria), 'biaya')) {
-            $bobotBase *= 1.5; 
+            $bobotBase *= 1.5;
         } elseif ($inputKuesioner['prioritas_utama'] == 'jangkauan' && str_contains(strtolower($kri->nama_kriteria), 'jangkauan')) {
             $bobotBase *= 1.5;
         }
 
-        // Penyesuaian Bobot berdasarkan Step 2 (skala 1, 3, 5)
         if (str_contains(strtolower($kri->nama_kriteria), 'biaya')) {
             $bobotBase *= $inputKuesioner['budget'];
         } elseif (str_contains(strtolower($kri->nama_kriteria), 'konten')) {
@@ -578,7 +590,15 @@ public function calculateForUser($inputKuesioner)
         $bobotUser[$kri->id_kriteria] = $bobotBase;
     }
 
-    // 2. MATRIKS KEPUTUSAN (X)
+    // NORMALISASI ULANG bobot agar jumlah = 1
+    $totalBobot = array_sum($bobotUser);
+    if ($totalBobot > 0) {
+        foreach ($bobotUser as $key => $val) {
+            $bobotUser[$key] = $val / $totalBobot;
+        }
+    }
+
+    // 2. Matriks Keputusan
     $matrix = [];
     foreach ($alternatifs as $alt) {
         foreach ($kriterias as $kri) {
@@ -587,12 +607,12 @@ public function calculateForUser($inputKuesioner)
                 ->where('penilaians.id_alternatif', $alt->id_alternatif)
                 ->where('penilaians.id_kriteria', $kri->id_kriteria)
                 ->first();
-            
+
             $matrix[$alt->id_alternatif][$kri->id_kriteria] = $penilaian->bobot_subkriteria ?? 0;
         }
     }
 
-    // 3. NORMALISASI MATRIKS (R)
+    // 3. Normalisasi Matriks (R) — pembagi √Σx²
     $pembagi = [];
     foreach ($kriterias as $kri) {
         $sumSquare = 0;
@@ -605,25 +625,30 @@ public function calculateForUser($inputKuesioner)
     $normalized = [];
     foreach ($alternatifs as $alt) {
         foreach ($kriterias as $kri) {
-            $normalized[$alt->id_alternatif][$kri->id_kriteria] = 
-                $matrix[$alt->id_alternatif][$kri->id_kriteria] / (max($pembagi[$kri->id_kriteria], 0.0001));
+            $normalized[$alt->id_alternatif][$kri->id_kriteria] =
+                $matrix[$alt->id_alternatif][$kri->id_kriteria] / max($pembagi[$kri->id_kriteria], 0.0001);
         }
     }
 
-    // 4. MATRIKS TERBOBOT (Y)
+    // 4. Matriks Terbobot (Y)
     $weighted = [];
     foreach ($alternatifs as $alt) {
         foreach ($kriterias as $kri) {
-            $weighted[$alt->id_alternatif][$kri->id_kriteria] = 
+            $weighted[$alt->id_alternatif][$kri->id_kriteria] =
                 $normalized[$alt->id_alternatif][$kri->id_kriteria] * $bobotUser[$kri->id_kriteria];
         }
     }
 
-    // 5. SOLUSI IDEAL POSITIF (A+) & NEGATIF (A-)
-    $idealPos = []; $idealNeg = [];
+    // 5. Solusi Ideal A+ dan A- dengan pembeda Cost/Benefit
+    $idealPos = [];
+    $idealNeg = [];
     foreach ($kriterias as $kri) {
-        $column = array_column($weighted, $kri->id_kriteria);
-        if (str_contains(strtolower($kri->nama_kriteria), 'biaya') || str_contains(strtolower($kri->nama_kriteria), 'cost')) {
+        $column = array_map(fn($row) => $row[$kri->id_kriteria], $weighted);
+
+        $isCost = str_contains(strtolower($kri->nama_kriteria), 'biaya') ||
+                  str_contains(strtolower($kri->nama_kriteria), 'cost');
+
+        if ($isCost) {
             $idealPos[$kri->id_kriteria] = min($column);
             $idealNeg[$kri->id_kriteria] = max($column);
         } else {
@@ -632,28 +657,204 @@ public function calculateForUser($inputKuesioner)
         }
     }
 
-    // 6. JARAK SOLUSI IDEAL (D+ & D-) DAN PREFERENSI (V)
+    // 6. Jarak D+ dan D-, lalu Nilai Preferensi V
     $results = [];
     foreach ($alternatifs as $alt) {
-        $sumDPlus = 0; $sumDMinus = 0;
+        $sumDPlus  = 0;
+        $sumDMinus = 0;
         foreach ($kriterias as $kri) {
-            $sumDPlus += pow($weighted[$alt->id_alternatif][$kri->id_kriteria] - $idealPos[$kri->id_kriteria], 2);
+            $sumDPlus  += pow($weighted[$alt->id_alternatif][$kri->id_kriteria] - $idealPos[$kri->id_kriteria], 2);
             $sumDMinus += pow($weighted[$alt->id_alternatif][$kri->id_kriteria] - $idealNeg[$kri->id_kriteria], 2);
         }
-        
+
         $dPlus = sqrt($sumDPlus);
         $dMinus = sqrt($sumDMinus);
         $v = ($dMinus + $dPlus) > 0 ? $dMinus / ($dMinus + $dPlus) : 0;
 
         $results[] = [
-            'id_alternatif' => $alt->id_alternatif,
+            'id_alternatif'    => $alt->id_alternatif,
             'nilai_preferensi' => $v
         ];
     }
 
-    // 7. SORTING BERDASARKAN SKOR TERTINGGI
+    // 7. Sorting descending
     usort($results, fn($a, $b) => $b['nilai_preferensi'] <=> $a['nilai_preferensi']);
 
-    return $results; // Dikembalikan ke HasilRekomendasiController untuk disimpan
+    return $results;
+}
+
+public function indexHistory(Request $request)
+{
+    $user = auth()->user();
+
+    // 1. Ambil daftar tanggal unik untuk dropdown filter
+    $daftarTanggal = \DB::table('perhitungan_admins')
+        ->where('user_id', $user->id)
+        ->select(\DB::raw('DATE(created_at) as tanggal'))
+        ->distinct()
+        ->orderBy('tanggal', 'desc')
+        ->pluck('tanggal');
+
+    // 2. Query dasar untuk list history
+    $query = \DB::table('perhitungan_admins')
+        ->where('user_id', $user->id);
+
+    // 3. Tambahkan logika filter jika tanggal dipilih
+    if ($request->has('tanggal') && $request->tanggal != '') {
+        $query->whereDate('created_at', $request->tanggal);
+    }
+
+    $historyGroups = $query->orderBy('created_at', 'desc')->get();
+
+    // 4. Kirim kedua variabel ke view
+    return view('admin.history.index', compact('historyGroups', 'daftarTanggal'));
+}
+public function showHistory($id)
+{
+    // Menampilkan detail ranking berdasarkan ID Sesi
+    $sesi = \DB::table('perhitungan_admins')->where('id', $id)->first();
+    
+    $results = \App\Models\HasilRekomendasi::with('alternatif')
+        ->where('perhitungan_admin_id', $id)
+        ->orderBy('peringkat', 'asc')
+        ->get();
+
+    return view('admin.history.show', compact('results', 'sesi'));
+}
+
+public function downloadPDF($id)
+{
+    $sesi = \DB::table('perhitungan_admins')->where('id', $id)->first();
+    
+    $results = \App\Models\HasilRekomendasi::with('alternatif')
+        ->where('perhitungan_admin_id', $id)
+        ->orderBy('peringkat', 'asc')
+        ->get();
+
+    $data = [
+        'sesi' => $sesi,
+        'results' => $results,
+        'date' => now()->format('d/m/Y H:i')
+    ];
+
+    $pdf = Pdf::loadView('admin.history.pdf', $data);
+    
+    return $pdf->download('Laporan_Ranking_Sesi_'.$id.'.pdf');
+}
+public function previewPDF(Request $request)
+{
+    $tempResults = json_decode($request->results, true);
+
+    if (!$tempResults) {
+        return back()->with('error', 'Data tidak valid.');
+    }
+
+    $sesi = (object)[
+        'id' => 'TEMP-' . now()->format('His'),
+        'created_at' => now(),
+        'keterangan' => 'Hasil Perhitungan Sementara'
+    ];
+
+    $results = collect($tempResults)->map(function($item, $index) {
+        return (object)[
+            'peringkat' => $index + 1,
+            'nilai_preferensi' => $item['v'],
+            'alternatif' => (object)['nama_alternatif' => $item['nama']]
+        ];
+    });
+
+    $data = [
+        'sesi' => $sesi,
+        'results' => $results,
+        'date' => now()->format('d/m/Y H:i')
+    ];
+
+    $pdf = \Pdf::loadView('admin.history.pdf', $data);
+
+    // GANTI stream() MENJADI download()
+    return $pdf->download('Laporan_Ranking_Platform_' . now()->format('dmyHis') . '.pdf');
+}
+
+public function exportExcel()
+{
+    $alternatifs = \App\Models\Alternatif::all();
+    $kriterias = \App\Models\Kriteria::all();
+    
+    if ($alternatifs->isEmpty() || $kriterias->isEmpty()) {
+        return redirect()->back()->with('error', 'Data tidak lengkap untuk diekspor.');
+    }
+
+    // --- LOGIKA PERHITUNGAN (Identik dengan showTopsisResult) ---
+    $matrix = [];
+    foreach ($alternatifs as $alt) {
+        foreach ($kriterias as $kri) {
+            $penilaian = \DB::table('penilaians')
+                ->join('sub_kriterias', 'penilaians.id_sub_kriteria', '=', 'sub_kriterias.id_subkriteria')
+                ->where('penilaians.id_alternatif', $alt->id_alternatif)
+                ->where('penilaians.id_kriteria', $kri->id_kriteria)
+                ->first();
+            $matrix[$alt->id_alternatif][$kri->id_kriteria] = $penilaian->bobot_subkriteria ?? 0;
+        }
+    }
+
+    $pembagi = [];
+    foreach ($kriterias as $kri) {
+        $sumSquare = 0;
+        foreach ($alternatifs as $alt) {
+            $sumSquare += pow($matrix[$alt->id_alternatif][$kri->id_kriteria], 2);
+        }
+        $pembagi[$kri->id_kriteria] = sqrt($sumSquare);
+    }
+
+    $normalized = [];
+    foreach ($alternatifs as $alt) {
+        foreach ($kriterias as $kri) {
+            $normalized[$alt->id_alternatif][$kri->id_kriteria] = $matrix[$alt->id_alternatif][$kri->id_kriteria] / max($pembagi[$kri->id_kriteria], 0.0001);
+        }
+    }
+
+    $weighted = [];
+    foreach ($alternatifs as $alt) {
+        foreach ($kriterias as $kri) {
+            $weighted[$alt->id_alternatif][$kri->id_kriteria] = $normalized[$alt->id_alternatif][$kri->id_kriteria] * ($kri->bobot ?: 0);
+        }
+    }
+
+    $idealPositif = []; $idealNegatif = [];
+    foreach ($kriterias as $kri) {
+        $column = array_map(fn($row) => $row[$kri->id_kriteria], $weighted);
+        if (str_contains(strtolower($kri->nama_kriteria), 'biaya') || str_contains(strtolower($kri->nama_kriteria), 'cost')) {
+            $idealPositif[$kri->id_kriteria] = min($column);
+            $idealNegatif[$kri->id_kriteria] = max($column);
+        } else {
+            $idealPositif[$kri->id_kriteria] = max($column);
+            $idealNegatif[$kri->id_kriteria] = min($column);
+        }
+    }
+
+    $dPlus = []; $dMinus = [];
+    foreach ($alternatifs as $alt) {
+        $sumDPlus = 0; $sumDMinus = 0;
+        foreach ($kriterias as $kri) {
+            $sumDPlus += pow($weighted[$alt->id_alternatif][$kri->id_kriteria] - $idealPositif[$kri->id_kriteria], 2);
+            $sumDMinus += pow($weighted[$alt->id_alternatif][$kri->id_kriteria] - $idealNegatif[$kri->id_kriteria], 2);
+        }
+        $dPlus[$alt->id_alternatif] = sqrt($sumDPlus);
+        $dMinus[$alt->id_alternatif] = sqrt($sumDMinus);
+    }
+
+    $results = [];
+    foreach ($alternatifs as $alt) {
+        $v = $dMinus[$alt->id_alternatif] / (max(($dMinus[$alt->id_alternatif] + $dPlus[$alt->id_alternatif]), 0.0001));
+        $results[] = [
+            'nama' => $alt->nama_alternatif,
+            'v' => $v
+        ];
+    }
+    usort($results, fn($a, $b) => $b['v'] <=> $a['v']);
+
+    $data = compact('kriterias', 'alternatifs', 'matrix', 'normalized', 'weighted', 'idealPositif', 'idealNegatif', 'dPlus', 'dMinus', 'results');
+
+    return \Maatwebsite\Excel\Facades\Excel::download(new \App\Exports\TopsisExport($data), 'Hasil_Perhitungan_TOPSIS.xlsx');
 }
 }

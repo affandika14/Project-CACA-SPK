@@ -57,7 +57,7 @@
                         <x-nav-link href="{{ route('admin.topsis.ranking') }}" :active="request()->is('admin.topsis.ranking')" class="text-white">
                             Monitoring
                         </x-nav-link>
-                        <x-nav-link href="{{ route('admin.topsis.riwayat') }}" :active="request()->routeIs('admin.topsis.riwayat')" class="text-white">
+                        <x-nav-link href="{{ route('admin.history.index') }}" :active="request()->routeIs('admin.history.index')" class="text-white">
                             Riwayat
                         </x-nav-link>
                     @endif

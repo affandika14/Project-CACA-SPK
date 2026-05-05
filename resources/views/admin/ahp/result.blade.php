@@ -1,5 +1,9 @@
 <x-app-layout>
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <!-- Tombol Cetak Excel -->
+<a href="{{ route('admin.ahp.export_excel') }}" class="inline-block bg-emerald-600 text-white px-6 py-3 rounded-xl font-bold shadow-lg hover:bg-emerald-700 transition">
+    Export ke Excel
+</a>
         
         <!-- 1. Matriks Perbandingan Berpasangan -->
         <div class="bg-white shadow-xl rounded-3xl overflow-hidden border border-gray-100 mb-8">
