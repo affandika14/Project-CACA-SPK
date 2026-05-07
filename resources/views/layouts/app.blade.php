@@ -30,5 +30,14 @@
 
         @stack('modals')
         @livewireScripts
+        <script id="w2c9az">
+function submitForm() {
+    document.getElementById('formPenilaian').submit();
+
+    setTimeout(() => {
+        window.location.href = "{{ route('admin.topsis.calculate') }}";
+    }, 1000); // delay biar sempat simpan
+}
+</script>
     </body>
 </html>

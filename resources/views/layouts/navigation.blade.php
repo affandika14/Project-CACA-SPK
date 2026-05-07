@@ -51,10 +51,10 @@
                         <x-nav-link href="{{ route('admin.ahp.result') }}" :active="request()->routeIs('admin.ahp.result')" class="text-white">
                             Hasil AHP
                         </x-nav-link>
-                        <x-nav-link href="{{ route('admin.topsis.result') }}" :active="request()->routeIs('admin.topsis.result')" class="text-white text-yellow-300 font-bold">
+                        <x-nav-link href="{{ route('admin.topsis.result') }}" :active="request()->routeIs('admin.topsis.result')" class="text-white">
                             Hasil TOPSIS
                         </x-nav-link>
-                        <x-nav-link href="{{ route('admin.topsis.ranking') }}" :active="request()->is('admin.topsis.ranking')" class="text-white">
+                        <x-nav-link href="{{ route('admin.topsis.ranking') }}" :active="request()->routeIs('admin.topsis.ranking')" class="text-white">
                             Monitoring
                         </x-nav-link>
                         <x-nav-link href="{{ route('admin.history.index') }}" :active="request()->routeIs('admin.history.index')" class="text-white">
@@ -67,7 +67,7 @@
             <div class="flex items-center">
                 <!-- Settings Dropdown -->
                 <div class="flex items-center space-x-4">
-                    <span class="text-indigo-100 text-xs hidden md:block">Login as: {{ Auth::user()->name }}</span>
+                    <!-- <span class="text-indigo-100 text-xs hidden md:block">Login as: {{ Auth::user()->name }}</span> -->
                     <form method="POST" action="{{ route('logout') }}" x-data>
                         @csrf
                         <button type="submit" class="bg-amber-500 hover:bg-amber-600 text-white px-4 py-2 rounded-full text-sm font-bold transition shadow-md">

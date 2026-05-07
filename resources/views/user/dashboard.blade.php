@@ -37,14 +37,13 @@
                 <div class="w-20 h-20 bg-amber-50 rounded-full flex items-center justify-center mb-6">
                     <svg class="w-10 h-10 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
                 </div>
-                <h4 class="text-xl font-bold text-gray-800 mb-3">Riwayat & Panduan</h4>
+                <h4 class="text-xl font-bold text-gray-800 mb-3">Riwayat</h4>
                 <p class="text-gray-500 mb-8">Lihat kembali hasil analisis sebelumnya atau pelajari cara kerja perhitungan.</p>
                 
                 <div class="w-full mt-auto">
-                    <button class="w-full bg-gray-100 text-gray-400 font-bold py-3 rounded-xl cursor-not-allowed flex items-center justify-center">
-                        <svg class="w-4 h-4 mr-2" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clip-rule="evenodd"></path></svg>
-                        Segera Hadir
-                    </button>
+                    <a href="{{ route('user.history.index') }}" class="block w-full border-2 border-cyan-500 text-cyan-600 font-bold py-3 rounded-xl hover:bg-cyan-50 transition">
+                        Lihat Riwayat
+                    </a>
                 </div>
             </div>
         </div>

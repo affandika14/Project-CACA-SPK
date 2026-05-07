@@ -119,23 +119,49 @@ public function hitungPreferensi($usaha_id = null)
     return $this->finalizeResults($results, $usaha_id);
 }
 
-    public function finalizeResults($results, $usaha_id = null) 
+//     public function finalizeResults($results, $usaha_id = null) 
+// {
+//     usort($results, fn($a, $b) => $b['nilai_preferensi'] <=> $a['nilai_preferensi']);
+
+//     foreach ($results as $index => $res) {
+//         \App\Models\HasilRekomendasi::create([
+//             'user_id'          => auth()->id(),
+//             'id_alternatif'    => $res['id_alternatif'],
+//             'nilai_preferensi' => $res['nilai_preferensi'],
+//             'peringkat'        => $index + 1,
+//             'tanggal_hasil'    => now()->format('Y-m-d'),
+//             'kategori'         => 'user',
+//             'usaha_id'         => $usaha_id // Sekarang variabel ini sudah terdefinisi
+//         ]);
+//     }
+
+//     return redirect()->route('admin.topsis.ranking')->with('success', 'Perhitungan TOPSIS Selesai.');
+// }
+
+public function finalizeResults($results, $usaha_id = null) 
 {
     usort($results, fn($a, $b) => $b['nilai_preferensi'] <=> $a['nilai_preferensi']);
 
     foreach ($results as $index => $res) {
         \App\Models\HasilRekomendasi::create([
-            'user_id'          => auth()->id(),
-            'id_alternatif'    => $res['id_alternatif'],
-            'nilai_preferensi' => $res['nilai_preferensi'],
-            'peringkat'        => $index + 1,
-            'tanggal_hasil'    => now()->format('Y-m-d'),
-            'kategori'         => 'user',
-            'usaha_id'         => $usaha_id // Sekarang variabel ini sudah terdefinisi
+            'user_id'           => auth()->id(),
+            'id_alternatif'     => $res['id_alternatif'],
+            'nilai_preferensi'  => $res['nilai_preferensi'],
+            'peringkat'         => $index + 1,
+            'tanggal_hasil'     => now()->format('Y-m-d'),
+            'kategori'          => auth()->user()->role == 'admin' ? 'admin' : 'user', // Otomatis pilih kategori
+            'usaha_id'          => $usaha_id 
         ]);
     }
 
-    return redirect()->route('user.result.index')->with('success', 'Perhitungan TOPSIS Selesai.');
+    // LOGIKA DINAMIS: Cek siapa yang sedang menekan tombol
+    if (auth()->user()->role == 'admin') {
+        // Jika Admin, tetap di area Admin
+        return redirect()->route('admin.topsis.ranking')->with('success', 'Perhitungan TOPSIS Selesai.');
+    } else {
+        // Jika User (dari kuesioner), ke halaman hasil rekomendasi mereka
+        return redirect()->route('user.result.index')->with('success', 'Rekomendasi platform berhasil dibuat!');
+    }
 }
 
     public function calculateTopsis()

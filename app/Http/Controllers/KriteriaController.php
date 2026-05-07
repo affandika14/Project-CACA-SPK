@@ -110,9 +110,17 @@ public function destroySub($id)
 
 public function showAHP()
 {
-    // Karena tabel sudah terpisah, semua data di tabel 'kriterias' adalah Kriteria Utama
     $kriterias = Kriteria::all(); 
-    return view('admin.ahp.index', compact('kriterias'));
+    
+    // Ambil semua data dari matrix_kriterias dan jadikan array untuk pencarian cepat
+    $savedRatios = \DB::table('matrix_kriterias')
+        ->get()
+        ->groupBy('id_kriteria_1')
+        ->map(function($item) {
+            return $item->keyBy('id_kriteria_2');
+        });
+
+    return view('admin.ahp.index', compact('kriterias', 'savedRatios'));
 }
 
 public function calculateAHP(Request $request)
